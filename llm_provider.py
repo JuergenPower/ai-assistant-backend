@@ -29,6 +29,8 @@ class OpenAIResponsesProvider:
         ]
         response = self._client.responses.create(
             model=self._model,
+            tools=[{"type": "web_search", "search_context_size": "low"}],
+            tool_choice="auto",
             input=openai_input,
         )
         return response.output_text
