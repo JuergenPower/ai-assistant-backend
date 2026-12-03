@@ -5,10 +5,10 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from openai import APIError
+from langchain_core.exceptions import ModelError
 from pydantic import BaseModel, Field
 
-from llm_provider import OpenAIResponsesProvider, ProviderConfigurationError
+from agent_provider import LangChainAgentProvider, AgentProviderConfigurationError
 from llm_types import LLMMessage
 
 app = FastAPI()
@@ -29,8 +29,8 @@ class ResponsesResult(BaseModel):
 
 
 @lru_cache
-def get_llm_provider() -> OpenAIResponsesProvider:
-    return OpenAIResponsesProvider()
+def get_agent_provider() -> LangChainAgentProvider:
+    return LangChainAgentProvider()
 
 
 @app.get("/health")
@@ -64,19 +64,19 @@ def create_response(
         )
 
     try:
-        provider = get_llm_provider()
-        text = provider.generate(
+        agent_provider = get_agent_provider()
+        text = agent_provider.generate(
             [
                 LLMMessage(role=message.role, content=message.content)
                 for message in request.messages
             ]
         )
-    except ProviderConfigurationError as error:
+    except AgentProviderConfigurationError as error:
         raise HTTPException(status_code=500, detail=str(error)) from error
-    except APIError as error:
+    except ModelError as error:
         raise HTTPException(
             status_code=502,
-            detail="The LLM provider request failed.",
+            detail="The agent model request failed.",
         ) from error
 
     return ResponsesResult(text=text)

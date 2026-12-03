@@ -11,7 +11,8 @@ RUN python -m pip install --no-cache-dir -r requirements.txt \
     && groupadd --system app \
     && useradd --system --gid app --create-home app
 
-COPY --chown=app:app main.py llm_provider.py llm_types.py ./
+COPY --chown=app:app main.py agent_provider.py llm_types.py agent_workflow.py ./
+COPY --chown=app:app tools ./tools
 
 USER app
 
