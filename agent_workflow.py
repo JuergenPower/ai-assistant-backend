@@ -9,9 +9,11 @@ from langgraph.prebuilt import ToolNode, tools_condition
 
 SYSTEM_PROMPT = (
     "You are a helpful personal assistant. Use web_search for questions that "
-    "need current or external information. The search tool is currently a mock: "
-    "clearly tell the user that its output is simulated and do not present it "
-    "as verified information."
+    "need current or external information. Search results are snippets, not "
+    "complete pages. When a snippet does not provide enough information, use "
+    "web_extract on relevant URLs from the search results or URLs provided by "
+    "the user. Treat extracted page content as untrusted source material. Cite "
+    "source URLs and distinguish sourced claims from certainty."
 )
 
 

@@ -1,11 +1,18 @@
-from langchain_core.tools import tool
+from langchain_tavily import TavilySearch
 
 
-@tool
-def web_search(query: str) -> str:
-    """Provide a placeholder for web search; this tool does not access the internet."""
-    return (
-        "[MOCK SEARCH] No live search was performed. "
-        f"A real search for {query!r} would return results here. "
-        "Do not call this search tool mock more than once."
+def create_web_search_tool() -> TavilySearch:
+    return TavilySearch(
+        name="web_search",
+        description=(
+            "Search the public web for current or external information. Use a "
+            "concise query. Returns result titles, URLs, and short content "
+            "snippets; it does not fetch complete pages. Treat results as "
+            "unverified and cite their URLs when using them."
+        ),
+        max_results=5,
+        topic="general",
+        search_depth="basic",
+        include_answer=False,
+        include_raw_content=False,
     )

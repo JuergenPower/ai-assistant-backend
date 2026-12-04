@@ -94,6 +94,73 @@ class AgentWorkflowTests(unittest.TestCase):
             "The search returned simulated data.",
         )
 
+    def test_agent_searches_extracts_page_then_returns_final_answer(self) -> None:
+        tool_steps: list[str] = []
+        extracted_urls: list[list[str]] = []
+
+        @tool
+        def mock_search(query: str) -> str:
+            """Find relevant pages for a query."""
+            tool_steps.append("search")
+            return "A result about LangGraph: https://example.com/langgraph"
+
+        @tool
+        def mock_extract(urls: list[str]) -> str:
+            """Extract page content from one or more URLs."""
+            tool_steps.append("extract")
+            extracted_urls.append(urls)
+            return "Detailed page content about LangGraph."
+
+        model = ToolCallingFakeChatModel(
+            responses=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "mock_search",
+                            "args": {"query": "LangGraph"},
+                            "id": "call-search",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "mock_extract",
+                            "args": {"urls": ["https://example.com/langgraph"]},
+                            "id": "call-extract",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                AIMessage(content="The page contains detailed LangGraph information."),
+            ]
+        )
+
+        agent = build_agent_graph(model, [mock_search, mock_extract])
+        result: dict[str, Any] = agent.invoke(  # pyright: ignore[reportUnknownMemberType]
+            {"messages": [HumanMessage(content="Find detailed information on LangGraph.")]},
+            version="v1",
+        )
+
+        self.assertEqual(tool_steps, ["search", "extract"])
+        self.assertEqual(extracted_urls, [["https://example.com/langgraph"]])
+        self.assertEqual(len(model.seen_messages), 3)
+        self.assertEqual(
+            [
+                message.name
+                for message in model.seen_messages[2]
+                if isinstance(message, ToolMessage)
+            ],
+            ["mock_search", "mock_extract"],
+        )
+        self.assertEqual(
+            result["messages"][-1].content,
+            "The page contains detailed LangGraph information.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
