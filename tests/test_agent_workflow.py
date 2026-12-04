@@ -77,7 +77,7 @@ class AgentWorkflowTests(unittest.TestCase):
         )
 
         agent = build_agent_graph(model, [mock_search])
-        result: dict[str, Any] = agent.invoke(  # pyright: ignore[reportUnknownMemberType]
+        result: dict[str, Any] = agent.invoke(
             {"messages": [HumanMessage(content="Search for LangGraph.")]},
             version="v1",
         )
@@ -140,7 +140,7 @@ class AgentWorkflowTests(unittest.TestCase):
         )
 
         agent = build_agent_graph(model, [mock_search, mock_extract])
-        result: dict[str, Any] = agent.invoke(  # pyright: ignore[reportUnknownMemberType]
+        result: dict[str, Any] = agent.invoke(
             {"messages": [HumanMessage(content="Find detailed information on LangGraph.")]},
             version="v1",
         )
@@ -159,6 +159,80 @@ class AgentWorkflowTests(unittest.TestCase):
         self.assertEqual(
             result["messages"][-1].content,
             "The page contains detailed LangGraph information.",
+        )
+
+    def test_tavily_credit_limit_weights_searches_and_extract_urls(self) -> None:
+        executed_queries: list[str] = []
+        extracted_url_batches: list[list[str]] = []
+
+        @tool
+        def web_search(query: str) -> str:
+            """Search for a query."""
+            executed_queries.append(query)
+            return "Search result"
+
+        @tool
+        def web_extract(urls: list[str]) -> str:
+            """Extract content from URLs."""
+            extracted_url_batches.append(urls)
+            return "Extracted page content"
+
+        def tool_call(name: str, args: dict[str, Any], call_id: str) -> dict[str, Any]:
+            return {
+                "name": name,
+                "args": args,
+                "id": call_id,
+                "type": "tool_call",
+            }
+
+        urls = [
+            "https://example.com/1",
+            "https://example.com/2",
+            "https://example.com/3",
+            "https://example.com/4",
+            "https://example.com/5",
+        ]
+        model = ToolCallingFakeChatModel(
+            responses=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        tool_call("web_search", {"query": "first"}, "search-1"),
+                        tool_call("web_search", {"query": "second"}, "search-2"),
+                        tool_call("web_extract", {"urls": urls}, "extract-1"),
+                    ],
+                ),
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        tool_call(
+                            "web_extract",
+                            {"urls": ["https://example.com/6"]},
+                            "extract-2",
+                        )
+                    ],
+                ),
+                AIMessage(content="I reached the Tavily credit limit."),
+            ]
+        )
+
+        agent = build_agent_graph(model, [web_search, web_extract])
+        result: dict[str, Any] = agent.invoke(
+            {"messages": [HumanMessage(content="Search and extract pages.")]},
+            version="v1",
+        )
+
+        self.assertEqual(sorted(executed_queries), ["first", "second"])
+        self.assertEqual(extracted_url_batches, [urls])
+        self.assertEqual(len(model.seen_messages), 3)
+        limit_message = model.seen_messages[2][-1]
+        self.assertIsInstance(limit_message, ToolMessage)
+        self.assertEqual(limit_message.name, "web_extract")
+        self.assertIn("Tavily credit limit reached", str(limit_message.content))
+        self.assertIn("from 3.0 to 3.2 credits", str(limit_message.content))
+        self.assertEqual(
+            result["messages"][-1].content,
+            "I reached the Tavily credit limit.",
         )
 
 
