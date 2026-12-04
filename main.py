@@ -28,21 +28,18 @@ class ResponsesResult(BaseModel):
     text: str
 
 
+class TokenValidationResult(BaseModel):
+    valid: bool
+
+
 @lru_cache
 def get_agent_provider() -> LangChainAgentProvider:
     return LangChainAgentProvider()
 
 
-@app.get("/health")
-def health_check() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.post("/api/responses", response_model=ResponsesResult)
-def create_response(
-    request: ResponsesRequest,
+def verify_backend_access_token(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-) -> ResponsesResult:
+) -> None:
     expected_token = os.getenv("BACKEND_ACCESS_TOKEN")
     if not expected_token:
         raise HTTPException(
@@ -63,6 +60,29 @@ def create_response(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+
+@app.get("/health")
+def health_check() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get(
+    "/api/auth/validate",
+    response_model=TokenValidationResult,
+    dependencies=[Depends(verify_backend_access_token)],
+)
+def validate_access_token() -> TokenValidationResult:
+    return TokenValidationResult(valid=True)
+
+
+@app.post(
+    "/api/responses",
+    response_model=ResponsesResult,
+    dependencies=[Depends(verify_backend_access_token)],
+)
+def create_response(
+    request: ResponsesRequest,
+) -> ResponsesResult:
     try:
         agent_provider = get_agent_provider()
         text = agent_provider.generate(
