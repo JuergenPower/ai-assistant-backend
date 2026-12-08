@@ -42,7 +42,16 @@ class LangChainAgentProvider:
             else AIMessage(content=message["content"])
             for message in messages
         ]
-        result = self._agent.invoke({"messages": agent_messages})
+        result = self._agent.invoke(
+            {"messages": agent_messages},
+            config={
+                "run_name": "ai-assistant-backend",
+                "metadata": {
+                    "service": "ai-assistant-backend",
+                    "component": "agent_workflow",
+                },
+            },
+        )
         final_message = result["messages"][-1]
         if not isinstance(final_message, AIMessage):
             raise TypeError("The agent did not finish with an assistant message.")
