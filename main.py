@@ -10,6 +10,10 @@ from pydantic import BaseModel, Field
 
 from agent_provider import LangChainAgentProvider, AgentProviderConfigurationError
 from llm_types import LLMMessage
+from services.openai_usage_client import OpenAIUsageClient
+from services.tavily_usage_client import TavilyUsageClient
+from services.usage_models import UsageResponse
+from services.usage_service import UsageService, UsageServiceUnavailable
 
 app = FastAPI()
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -35,6 +39,14 @@ class TokenValidationResult(BaseModel):
 @lru_cache
 def get_agent_provider() -> LangChainAgentProvider:
     return LangChainAgentProvider()
+
+
+@lru_cache
+def get_usage_service() -> UsageService:
+    return UsageService(
+        OpenAIUsageClient(os.getenv("OPENAI_ADMIN_KEY")),
+        TavilyUsageClient(os.getenv("TAVILY_API_KEY")),
+    )
 
 
 def verify_backend_access_token(
@@ -73,6 +85,26 @@ def health_check() -> dict[str, str]:
 )
 def validate_access_token() -> TokenValidationResult:
     return TokenValidationResult(valid=True)
+
+
+@app.get(
+    "/api/usage",
+    response_model=UsageResponse,
+    dependencies=[Depends(verify_backend_access_token)],
+)
+def get_provider_usage() -> UsageResponse:
+    try:
+        return get_usage_service().get_current_usage()
+    except UsageServiceUnavailable as error:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": "No provider usage data could be retrieved.",
+                "errors": [
+                    provider_error.model_dump() for provider_error in error.errors
+                ],
+            },
+        ) from error
 
 
 @app.post(

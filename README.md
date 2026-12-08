@@ -46,6 +46,8 @@
    Edit `.env` and set:
 
    - `OPENAI_API_KEY` to your OpenAI API key.
+   - `OPENAI_ADMIN_KEY` to a read-only API Platform Admin key used to retrieve
+     OpenAI organization usage and spend limits.
    - `OPENAI_MODEL` to a model available to your OpenAI project. example: gpt-5.6-luna
    - `TAVILY_API_KEY` to your Tavily API key for web search.
    - `BACKEND_ACCESS_TOKEN` to a long, random token used by clients to access
@@ -94,8 +96,8 @@ docker run --rm --env-file .env -p 8000:8000 ai-assistant-backend:local
 ```
 
 The image does not contain `.env` or application secrets. Pass configuration
-such as `OPENAI_API_KEY`, `OPENAI_MODEL`, `TAVILY_API_KEY`, and
-`BACKEND_ACCESS_TOKEN` when the container is run.
+such as `OPENAI_API_KEY`, `OPENAI_ADMIN_KEY`, `OPENAI_MODEL`, `TAVILY_API_KEY`,
+and `BACKEND_ACCESS_TOKEN` when the container is run.
 
 To publish an image manually, open **Actions**, select **Build and publish
 backend image**, and choose **Run workflow**. The workflow publishes

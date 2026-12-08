@@ -13,6 +13,7 @@ RUN python -m pip install --no-cache-dir -r requirements.txt \
 
 COPY --chown=app:app main.py agent_provider.py llm_types.py agent_workflow.py ./
 COPY --chown=app:app tools ./tools
+COPY --chown=app:app services ./services
 
 USER app
 

@@ -38,6 +38,14 @@ class AccessTokenValidationTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 401)
 
+    def test_usage_endpoint_requires_access_token(self) -> None:
+        with patch.dict(os.environ, {"BACKEND_ACCESS_TOKEN": "expected-token"}):
+            with patch("main.get_usage_service") as get_usage_service:
+                response = self.client.get("/api/usage")
+
+        self.assertEqual(response.status_code, 401)
+        get_usage_service.assert_not_called()
+
     def test_missing_server_token_configuration_is_an_error(self) -> None:
         with patch.dict(os.environ, {"BACKEND_ACCESS_TOKEN": ""}):
             response = self.client.get(
