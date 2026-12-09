@@ -9,6 +9,7 @@ from langchain_core.exceptions import ModelError
 from pydantic import BaseModel, Field
 
 from agent_provider import LangChainAgentProvider, AgentProviderConfigurationError
+from agent_workflow import WorkflowStep
 from llm_types import LLMMessage
 from services.openai_usage_client import OpenAIUsageClient
 from services.tavily_usage_client import TavilyUsageClient
@@ -30,6 +31,7 @@ class ResponsesRequest(BaseModel):
 
 class ResponsesResult(BaseModel):
     text: str
+    workflow: list[WorkflowStep]
 
 
 class TokenValidationResult(BaseModel):
@@ -117,7 +119,7 @@ def create_response(
 ) -> ResponsesResult:
     try:
         agent_provider = get_agent_provider()
-        text = agent_provider.generate(
+        result = agent_provider.generate(
             [
                 LLMMessage(role=message.role, content=message.content)
                 for message in request.messages
@@ -131,4 +133,4 @@ def create_response(
             detail="The agent model request failed.",
         ) from error
 
-    return ResponsesResult(text=text)
+    return ResponsesResult(text=result.text, workflow=result.workflow)

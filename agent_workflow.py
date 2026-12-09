@@ -1,22 +1,43 @@
+import operator
 from collections.abc import Sequence
-from typing import Literal
+from typing import Annotated, Any, Final, Literal, TypedDict
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.messages.tool import ToolCall
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from langgraph.graph import END, START, MessagesState, StateGraph # type: ignore
 from langgraph.graph.state import CompiledStateGraph # type: ignore
 from langgraph.prebuilt import ToolNode
 
 TAVILY_CREDIT_UNITS_PER_CREDIT = 10
-TAVILY_CREDIT_LIMIT_UNITS = 3 * TAVILY_CREDIT_UNITS_PER_CREDIT
+TAVILY_CREDIT_LIMIT_UNITS = 6 * TAVILY_CREDIT_UNITS_PER_CREDIT
 WEB_SEARCH_CREDIT_UNITS = TAVILY_CREDIT_UNITS_PER_CREDIT
 WEB_EXTRACT_CREDIT_UNITS_PER_URL = 2
 
 
+ASSISTANT_NODE: Final = "assistant"
+TOOLS_NODE: Final = "run_tools"
+TAVILY_USAGE_NODE: Final = "report_tavily_usage"
+TAVILY_LIMIT_NODE: Final = "report_tavily_limit"
+FINISH_ROUTE: Final = "finish"
+
+
+class WorkflowStep(TypedDict):
+    node: str
+    message: str
+    status: Literal["ok", "error"]
+
+
+def workflow_step(node: str, message: str, status: Literal["ok", "error"] = "ok") -> WorkflowStep:
+    return {"node": node, "message": message, "status": status}
+
+
 class AgentState(MessagesState, total=False):
     tavily_credit_units_reserved: int
+    # Reducer: node updates will be appended to the list
+    workflow: Annotated[list[WorkflowStep], operator.add]
 
 
 SYSTEM_PROMPT = (
@@ -51,39 +72,77 @@ def build_agent_graph(
     model_with_tools = base_model.bind_tools(tools)
     tool_node = ToolNode(tools)
 
+    model_name = getattr(base_model, "model_name", type(base_model).__name__)
+
     def call_model(state: AgentState) -> AgentState:
         response = model_with_tools.invoke(
             [SystemMessage(content=SYSTEM_PROMPT), *state["messages"]]
         )
-        return {"messages": [response]}
+        if isinstance(response, AIMessage) and response.tool_calls:
+            names = ", ".join(call["name"] for call in response.tool_calls)
+            summary = f"{model_name} requested tools: {names}"
+        else:
+            summary = f"{model_name} produced the answer"
+        return {
+            "messages": [response],
+            "workflow": [workflow_step(ASSISTANT_NODE, summary)],
+        }
 
-    def route_after_assistant(
-        state: AgentState,
-    ) -> Literal["reserve_tavily_credits", "report_tavily_tool_limit", "finish"]:
+    def run_tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
+        # ToolNode wrapper is used to make the tools node add its 
+        # workflow step information
+        assistant_message = state["messages"][-1]
+        if not isinstance(assistant_message, AIMessage):
+            raise TypeError("Expected an assistant message with tool calls.")
+
+        result: dict[str, Any] = tool_node.invoke(state, config)
+        failed = [
+            message.name
+            for message in result["messages"]
+            if isinstance(message, ToolMessage) and message.status == "error"
+        ]
+        executed = ", ".join(call["name"] for call in assistant_message.tool_calls)
+        message = f"executed {executed}"
+        if failed:
+            message += f" (failed: {', '.join(name or '?' for name in failed)})"
+        step = workflow_step(TOOLS_NODE, message, "error" if failed else "ok")
+        return {**result, "workflow": [step]}
+
+    def route_after_assistant(state: AgentState) -> str:
         last_message = state["messages"][-1]
         if not isinstance(last_message, AIMessage) or not last_message.tool_calls:
-            return "finish"
+            return FINISH_ROUTE
 
         credits_used = state.get("tavily_credit_units_reserved", 0)
         requested_credits = calculate_tavily_credit_units(last_message.tool_calls)
         if credits_used + requested_credits > TAVILY_CREDIT_LIMIT_UNITS:
-            return "report_tavily_tool_limit"
-        return "reserve_tavily_credits"
+            return TAVILY_LIMIT_NODE
+        return TAVILY_USAGE_NODE
 
-    def reserve_tavily_credits(state: AgentState) -> dict[str, int]:
+    def report_tavily_usage(state: AgentState) -> dict[str, Any]:
         assistant_message = state["messages"][-1]
         if not isinstance(assistant_message, AIMessage) or not assistant_message.tool_calls:
             raise TypeError("Expected an assistant message with tool calls.")
 
         used_credits = state.get("tavily_credit_units_reserved", 0)
+        requested = calculate_tavily_credit_units(assistant_message.tool_calls)
+        total = used_credits + requested
         return {
-            "tavily_credit_units_reserved": (
-                used_credits
-                + calculate_tavily_credit_units(assistant_message.tool_calls)
-            )
+            "tavily_credit_units_reserved": total,
+            "workflow": [
+                workflow_step(
+                    TAVILY_USAGE_NODE,
+                    f"Requested tool calls cost "
+                    f"{requested / TAVILY_CREDIT_UNITS_PER_CREDIT:.1f} Tavily "
+                    f"credits (total "
+                    f"{total / TAVILY_CREDIT_UNITS_PER_CREDIT:.1f}/"
+                    f"{TAVILY_CREDIT_LIMIT_UNITS / TAVILY_CREDIT_UNITS_PER_CREDIT:.1f})"
+                    " => ok",
+                )
+            ],
         }
 
-    def report_tavily_tool_limit(state: AgentState) -> AgentState:
+    def report_tavily_limit(state: AgentState) -> AgentState:
         last_message = state["messages"][-1]
         if not isinstance(last_message, AIMessage):
             raise TypeError("Expected an assistant message with tool calls.")
@@ -110,25 +169,35 @@ def build_agent_graph(
                     status="error",
                 )
                 for call in last_message.tool_calls
-            ]
+            ],
+            "workflow": [
+                workflow_step(
+                    TAVILY_LIMIT_NODE,
+                    "Tavily credit limit reached, tools not executed "
+                    f"({projected_credits / TAVILY_CREDIT_UNITS_PER_CREDIT:.1f}/"
+                    f"{TAVILY_CREDIT_LIMIT_UNITS / TAVILY_CREDIT_UNITS_PER_CREDIT:.1f}"
+                    " credits)",
+                    "error",
+                )
+            ],
         }
 
     graph_builder = StateGraph(AgentState)
-    graph_builder.add_node("assistant", call_model)
-    graph_builder.add_node("tools", tool_node)
-    graph_builder.add_node("reserve_tavily_credits", reserve_tavily_credits)
-    graph_builder.add_node("report_tavily_tool_limit", report_tavily_tool_limit)
-    graph_builder.add_edge(START, "assistant")
+    graph_builder.add_node(ASSISTANT_NODE, call_model)
+    graph_builder.add_node(TOOLS_NODE, run_tools)
+    graph_builder.add_node(TAVILY_USAGE_NODE, report_tavily_usage)
+    graph_builder.add_node(TAVILY_LIMIT_NODE, report_tavily_limit)
+    graph_builder.add_edge(START, ASSISTANT_NODE)
     graph_builder.add_conditional_edges(
-        "assistant",
+        ASSISTANT_NODE,
         route_after_assistant,
         {
-            "reserve_tavily_credits": "reserve_tavily_credits",
-            "report_tavily_tool_limit": "report_tavily_tool_limit",
-            "finish": END,
+            TAVILY_USAGE_NODE: TAVILY_USAGE_NODE,
+            TAVILY_LIMIT_NODE: TAVILY_LIMIT_NODE,
+            FINISH_ROUTE: END,
         },
     )
-    graph_builder.add_edge("reserve_tavily_credits", "tools")
-    graph_builder.add_edge("tools", "assistant")
-    graph_builder.add_edge("report_tavily_tool_limit", "assistant")
+    graph_builder.add_edge(TAVILY_USAGE_NODE, TOOLS_NODE)
+    graph_builder.add_edge(TOOLS_NODE, ASSISTANT_NODE)
+    graph_builder.add_edge(TAVILY_LIMIT_NODE, ASSISTANT_NODE)
     return graph_builder.compile()

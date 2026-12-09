@@ -14,7 +14,13 @@ from langchain_core.tools import BaseTool, tool
 from pydantic import Field
 from typing_extensions import override
 
-from agent_workflow import build_agent_graph
+from agent_workflow import (
+    ASSISTANT_NODE,
+    TAVILY_LIMIT_NODE,
+    TAVILY_USAGE_NODE,
+    TOOLS_NODE,
+    build_agent_graph,
+)
 
 
 class ToolCallingFakeChatModel(FakeMessagesListChatModel):
@@ -234,6 +240,18 @@ class AgentWorkflowTests(unittest.TestCase):
             result["messages"][-1].content,
             "I reached the Tavily credit limit.",
         )
+        self.assertEqual(
+            [step["node"] for step in result["workflow"]],
+            [
+                ASSISTANT_NODE,
+                TAVILY_USAGE_NODE,
+                TOOLS_NODE,
+                ASSISTANT_NODE,
+                TAVILY_LIMIT_NODE,
+                ASSISTANT_NODE,
+            ],
+        )
+        self.assertEqual(result["workflow"][4]["status"], "error")
 
 
 if __name__ == "__main__":

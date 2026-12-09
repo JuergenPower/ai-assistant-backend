@@ -1,10 +1,11 @@
 import os
+from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 
-from agent_workflow import build_agent_graph
+from agent_workflow import WorkflowStep, build_agent_graph
 from llm_types import LLMMessage
 from tools.web_extract import create_web_extract_tool
 from tools.web_search import create_web_search_tool
@@ -12,6 +13,12 @@ from tools.web_search import create_web_search_tool
 
 class AgentProviderConfigurationError(Exception):
     pass
+
+
+@dataclass
+class AgentResult:
+    text: str
+    workflow: list[WorkflowStep]
 
 
 class LangChainAgentProvider:
@@ -35,7 +42,7 @@ class LangChainAgentProvider:
         web_extract = create_web_extract_tool()
         self._agent = build_agent_graph(base_model, [web_search, web_extract])
 
-    def generate(self, messages: list[LLMMessage]) -> str:
+    def generate(self, messages: list[LLMMessage]) -> AgentResult:
         agent_messages: list[AnyMessage] = [
             HumanMessage(content=message["content"])
             if message["role"] == "user"
@@ -43,7 +50,16 @@ class LangChainAgentProvider:
             for message in messages
         ]
         result = self._agent.invoke(
-            {"messages": agent_messages},
+            {
+                "messages": agent_messages,
+                "workflow": [
+                    {
+                        "node": "START",
+                        "message": "Workflow Entry Point",
+                        "status": "ok",
+                    }
+                ],
+            },
             config={
                 "run_name": "ai-assistant-backend",
                 "metadata": {
@@ -55,4 +71,12 @@ class LangChainAgentProvider:
         final_message = result["messages"][-1]
         if not isinstance(final_message, AIMessage):
             raise TypeError("The agent did not finish with an assistant message.")
-        return final_message.text
+        end_step: WorkflowStep = {
+            "node": "END",
+            "message": "Workflow exit point",
+            "status": "ok",
+        }
+        return AgentResult(
+            text=final_message.text,
+            workflow=[*result["workflow"], end_step],
+        )
