@@ -1,25 +1,17 @@
 from datetime import UTC, datetime
 
-from services.usage_http import UsageProviderError, get_json
+from services.openalex_client import OpenAlexClient
+from services.usage_http import UsageProviderError
 from services.usage_models import BillingPeriod, UsageData, UsageError
 
 
 class OpenAlexUsageClient:
-    _USAGE_URL = "https://api.openalex.org/rate-limit"
-
-    def __init__(self, api_key: str | None) -> None:
-        self._api_key = api_key
+    def __init__(self, client: OpenAlexClient) -> None:
+        self._client = client
 
     def get_current_usage(self) -> tuple[UsageData, list[UsageError]]:
-        if not self._api_key:
-            raise UsageProviderError(
-                "openalex",
-                "not_configured",
-                "OPENALEX_API_KEY is not configured.",
-            )
-
-        payload = get_json("openalex", self._USAGE_URL, self._api_key)
-        rate_limit = payload.get("rate_limit") if payload is not None else None
+        payload = self._client.get_rate_limit()
+        rate_limit = payload.get("rate_limit")
         if not isinstance(rate_limit, dict):
             raise self._invalid_usage_response()
 

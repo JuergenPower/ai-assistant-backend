@@ -1,6 +1,7 @@
 from langchain_tavily import TavilyExtract
 
 
+
 def create_web_extract_tool() -> TavilyExtract:
     return TavilyExtract(
         name="web_extract",

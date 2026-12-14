@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from agent_provider import LangChainAgentProvider, AgentProviderConfigurationError
 from agent_workflow import WorkflowStep
 from llm_types import LLMMessage
+from services.openalex_client import OpenAlexClient
 from services.openalex_usage_client import OpenAlexUsageClient
 from services.openai_usage_client import OpenAIUsageClient
 from services.tavily_usage_client import TavilyUsageClient
@@ -40,8 +41,13 @@ class TokenValidationResult(BaseModel):
 
 
 @lru_cache
+def get_openalex_client() -> OpenAlexClient:
+    return OpenAlexClient(os.getenv("OPENALEX_API_KEY"))
+
+
+@lru_cache
 def get_agent_provider() -> LangChainAgentProvider:
-    return LangChainAgentProvider()
+    return LangChainAgentProvider(get_openalex_client())
 
 
 @lru_cache
@@ -49,7 +55,7 @@ def get_usage_service() -> UsageService:
     return UsageService(
         OpenAIUsageClient(os.getenv("OPENAI_ADMIN_KEY")),
         TavilyUsageClient(os.getenv("TAVILY_API_KEY")),
-        OpenAlexUsageClient(os.getenv("OPENALEX_API_KEY")),
+        OpenAlexUsageClient(get_openalex_client()),
     )
 
 

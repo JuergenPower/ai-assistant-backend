@@ -1,6 +1,7 @@
 from langchain_tavily import TavilySearch
 
 
+
 def create_web_search_tool() -> TavilySearch:
     return TavilySearch(
         name="web_search",

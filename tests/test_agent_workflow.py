@@ -1,6 +1,7 @@
 import unittest
 from collections.abc import Callable, Sequence
 from typing import Any
+from unittest.mock import patch
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import (
@@ -10,7 +11,7 @@ from langchain_core.language_models import (
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatResult
 from langchain_core.runnables import Runnable
-from langchain_core.tools import BaseTool, tool
+from langchain_core.tools import BaseTool, ToolException, tool
 from pydantic import Field
 from typing_extensions import override
 
@@ -21,6 +22,8 @@ from agent_workflow import (
     TOOLS_NODE,
     build_agent_graph,
 )
+from services.openalex_client import OpenAlexClient
+from tools.paper_search import create_paper_search_tool
 
 
 class ToolCallingFakeChatModel(FakeMessagesListChatModel):
@@ -56,6 +59,71 @@ class ToolCallingFakeChatModel(FakeMessagesListChatModel):
 
 
 class AgentWorkflowTests(unittest.TestCase):
+    def test_agent_executes_paper_search_tool(self) -> None:
+        model = ToolCallingFakeChatModel(
+            responses=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "paper_search",
+                            "args": {
+                                "query": "agentic research workflows",
+                                "year_from": 2024,
+                                "max_results": 2,
+                            },
+                            "id": "paper-search-1",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                AIMessage(content="A paper was found."),
+            ]
+        )
+
+        response = {
+                "meta": {"count": 1},
+                "results": [
+                    {
+                        "id": "https://openalex.org/W123",
+                        "title": "A test paper",
+                        "type": "article",
+                        "relevance_score": 0.91,
+                        "publication_year": 2024,
+                        "authorships": [],
+                        "abstract_inverted_index": None,
+                        "best_oa_location": {
+                            "landing_page_url": "https://publisher.example/paper"
+                        },
+                        "primary_location": None,
+                        "open_access": None,
+                        "doi": None,
+                    }
+                ],
+            }
+        agent = build_agent_graph(
+            model,
+            [create_paper_search_tool(OpenAlexClient("test-key"))],
+        )
+        with patch("services.openalex_client.get_json", return_value=response):
+            result: dict[str, Any] = agent.invoke(
+                {
+                    "messages": [
+                        HumanMessage(content="Find papers about agentic workflows.")
+                    ]
+                },
+                version="v1",
+            )
+
+        tool_message = model.seen_messages[1][-1]
+        self.assertIsInstance(tool_message, ToolMessage)
+        self.assertIn('"work_id": "W123"', str(tool_message.content))
+        self.assertIn("https://publisher.example/paper", str(tool_message.content))
+        self.assertEqual(
+            [step["node"] for step in result["workflow"]],
+            [ASSISTANT_NODE, TOOLS_NODE, ASSISTANT_NODE],
+        )
+
     def test_agent_executes_tool_call_then_returns_final_answer(self) -> None:
         searched_queries: list[str] = []
 
@@ -99,6 +167,166 @@ class AgentWorkflowTests(unittest.TestCase):
             result["messages"][-1].content,
             "The search returned simulated data.",
         )
+
+    def test_agent_returns_tool_exception_to_model(self) -> None:
+        @tool
+        def failing_search(query: str) -> str:
+            """Search an external provider."""
+            raise ToolException("The external provider is rate limited.")
+
+        model = ToolCallingFakeChatModel(
+            responses=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "failing_search",
+                            "args": {"query": "LangGraph"},
+                            "id": "call-failing-search",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                AIMessage(content="The provider is temporarily unavailable."),
+            ]
+        )
+        agent = build_agent_graph(model, [failing_search])
+        result: dict[str, Any] = agent.invoke(
+            {"messages": [HumanMessage(content="Search for LangGraph.")]},
+            version="v1",
+        )
+
+        tool_message = model.seen_messages[1][-1]
+        assert isinstance(tool_message, ToolMessage)
+        self.assertEqual(tool_message.status, "error")
+        self.assertIn("rate limited", str(tool_message.content))
+        self.assertEqual(
+            result["messages"][-1].content,
+            "The provider is temporarily unavailable.",
+        )
+
+    def test_only_one_paper_search_runs_per_model_response(self) -> None:
+        paper_search_queries: list[str] = []
+        other_tool_queries: list[str] = []
+
+        @tool
+        def paper_search(query: str) -> str:
+            """Search scholarly literature."""
+            paper_search_queries.append(query)
+            return f"Paper results for {query}"
+
+        @tool
+        def other_lookup(query: str) -> str:
+            """Look up other information."""
+            other_tool_queries.append(query)
+            return f"Lookup result for {query}"
+
+        model = ToolCallingFakeChatModel(
+            responses=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "paper_search",
+                            "args": {"query": "first"},
+                            "id": "paper-1",
+                            "type": "tool_call",
+                        },
+                        {
+                            "name": "paper_search",
+                            "args": {"query": "duplicate"},
+                            "id": "paper-2",
+                            "type": "tool_call",
+                        },
+                        {
+                            "name": "other_lookup",
+                            "args": {"query": "independent"},
+                            "id": "other-1",
+                            "type": "tool_call",
+                        },
+                        {
+                            "name": "paper_search",
+                            "args": {"query": "another duplicate"},
+                            "id": "paper-3",
+                            "type": "tool_call",
+                        },
+                    ],
+                ),
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "paper_search",
+                            "args": {"query": "later turn"},
+                            "id": "paper-4",
+                            "type": "tool_call",
+                        }
+                    ],
+                ),
+                AIMessage(content="Searches completed."),
+            ]
+        )
+        agent = build_agent_graph(model, [paper_search, other_lookup])
+        result: dict[str, Any] = agent.invoke(
+            {"messages": [HumanMessage(content="Find relevant research.")]},
+            version="v1",
+        )
+
+        self.assertIn("at most one paper_search call", model.seen_messages[0][0].content)
+        self.assertEqual(paper_search_queries, ["first", "later turn"])
+        self.assertEqual(other_tool_queries, ["independent"])
+
+        first_batch_messages = [
+            message
+            for message in model.seen_messages[1]
+            if isinstance(message, ToolMessage)
+        ]
+        self.assertEqual(
+            [message.tool_call_id for message in first_batch_messages],
+            ["paper-1", "other-1"],
+        )
+        first_assistant_message = next(
+            message
+            for message in model.seen_messages[1]
+            if isinstance(message, AIMessage) and message.tool_calls
+        )
+        self.assertEqual(
+            [call["id"] for call in first_assistant_message.tool_calls],
+            ["paper-1", "other-1"],
+        )
+        self.assertEqual(
+            result["messages"][-1].content,
+            "Searches completed.",
+        )
+
+    def test_agent_does_not_swallow_unexpected_tool_errors(self) -> None:
+        @tool
+        def buggy_search(query: str) -> str:
+            """Search for a query."""
+            raise RuntimeError("Unexpected implementation error.")
+
+        model = ToolCallingFakeChatModel(
+            responses=[
+                AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "buggy_search",
+                            "args": {"query": "LangGraph"},
+                            "id": "call-buggy-search",
+                            "type": "tool_call",
+                        }
+                    ],
+                )
+            ]
+        )
+        agent = build_agent_graph(model, [buggy_search])
+
+        with self.assertRaisesRegex(RuntimeError, "implementation error"):
+            agent.invoke(
+                {"messages": [HumanMessage(content="Search for LangGraph.")]},
+                version="v1",
+            )
 
     def test_agent_searches_extracts_page_then_returns_final_answer(self) -> None:
         tool_steps: list[str] = []
@@ -191,13 +419,7 @@ class AgentWorkflowTests(unittest.TestCase):
                 "type": "tool_call",
             }
 
-        urls = [
-            "https://example.com/1",
-            "https://example.com/2",
-            "https://example.com/3",
-            "https://example.com/4",
-            "https://example.com/5",
-        ]
+        urls = [f"https://example.com/{index}" for index in range(1, 21)]
         model = ToolCallingFakeChatModel(
             responses=[
                 AIMessage(
@@ -213,7 +435,7 @@ class AgentWorkflowTests(unittest.TestCase):
                     tool_calls=[
                         tool_call(
                             "web_extract",
-                            {"urls": ["https://example.com/6"]},
+                            {"urls": ["https://example.com/21"]},
                             "extract-2",
                         )
                     ],
@@ -235,7 +457,8 @@ class AgentWorkflowTests(unittest.TestCase):
         self.assertIsInstance(limit_message, ToolMessage)
         self.assertEqual(limit_message.name, "web_extract")
         self.assertIn("Tavily credit limit reached", str(limit_message.content))
-        self.assertIn("from 3.0 to 3.2 credits", str(limit_message.content))
+        self.assertIn("share a budget of 6.0 credits", str(limit_message.content))
+        self.assertIn("from 6.0 to 6.2 credits", str(limit_message.content))
         self.assertEqual(
             result["messages"][-1].content,
             "I reached the Tavily credit limit.",

@@ -6,6 +6,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from main import app
+from services.openalex_client import OpenAlexClient
 from services.openalex_usage_client import OpenAlexUsageClient
 from services.openai_usage_client import OpenAIUsageClient
 from services.tavily_usage_client import TavilyUsageClient
@@ -31,10 +32,12 @@ class ProviderUsageClientTests(unittest.TestCase):
         }
 
         with patch(
-            "services.openalex_usage_client.get_json",
+            "services.openalex_client.get_json",
             return_value=openalex_response,
         ) as get_json:
-            usage, errors = OpenAlexUsageClient("openalex-key").get_current_usage()
+            usage, errors = OpenAlexUsageClient(
+                OpenAlexClient("openalex-key")
+            ).get_current_usage()
 
         self.assertEqual(usage.provider, "openalex")
         self.assertEqual(usage.scope, "api_key")
@@ -51,21 +54,24 @@ class ProviderUsageClientTests(unittest.TestCase):
             "openalex",
             "https://api.openalex.org/rate-limit",
             "openalex-key",
+            None,
         )
 
     def test_openalex_usage_requires_an_api_key(self) -> None:
         with self.assertRaises(UsageProviderError) as context:
-            OpenAlexUsageClient(None).get_current_usage()
+            OpenAlexUsageClient(OpenAlexClient(None)).get_current_usage()
 
         self.assertEqual(context.exception.code, "not_configured")
 
     def test_openalex_usage_rejects_an_invalid_response(self) -> None:
         with patch(
-            "services.openalex_usage_client.get_json",
+            "services.openalex_client.get_json",
             return_value={"rate_limit": {"daily_used_usd": "unknown"}},
         ):
             with self.assertRaises(UsageProviderError) as context:
-                OpenAlexUsageClient("openalex-key").get_current_usage()
+                OpenAlexUsageClient(
+                    OpenAlexClient("openalex-key")
+                ).get_current_usage()
 
         self.assertEqual(
             context.exception.code,

@@ -1,5 +1,10 @@
 # AI Investigation Assistant Backend
 
+## Agent tools
+
+The agent includes `web_search`, `web_extract`, and `paper_search`.
+`paper_search` uses OpenAlex semantic search and requires `OPENALEX_API_KEY`.
+
 ## Requirements
 
 - Python 3.14 (developed and tested with Python 3.14.3)
@@ -55,6 +60,12 @@
      this backend.
 
    Keep `.env` private; it is excluded from Git.
+
+   To include full inputs and outputs in LangSmith traces during testing, set
+   `LANGSMITH_HIDE_INPUTS=false` and `LANGSMITH_HIDE_OUTPUTS=false` in `.env`
+   or the server environment, then restart the backend. LangSmith will receive
+   the full conversation data, so use only non-sensitive test inputs. Restore
+   both values to `true` when you no longer want to record inputs and outputs.
 
    Alternative to hide OPENAI_API_KEY from your dev AI:
 
