@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 
 class BillingPeriod(BaseModel):
-    type: Literal["calendar_month", "provider_billing_cycle"]
+    type: Literal["calendar_month", "provider_billing_cycle", "daily"]
     label: str
     start: datetime | date | None
     end: datetime | date | None

@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from agent_provider import LangChainAgentProvider, AgentProviderConfigurationError
 from agent_workflow import WorkflowStep
 from llm_types import LLMMessage
+from services.openalex_usage_client import OpenAlexUsageClient
 from services.openai_usage_client import OpenAIUsageClient
 from services.tavily_usage_client import TavilyUsageClient
 from services.usage_models import UsageResponse
@@ -48,6 +49,7 @@ def get_usage_service() -> UsageService:
     return UsageService(
         OpenAIUsageClient(os.getenv("OPENAI_ADMIN_KEY")),
         TavilyUsageClient(os.getenv("TAVILY_API_KEY")),
+        OpenAlexUsageClient(os.getenv("OPENALEX_API_KEY")),
     )
 
 

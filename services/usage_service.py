@@ -17,14 +17,15 @@ class UsageServiceUnavailable(Exception):
 
 
 class UsageService:
-    _CACHE_TTL_SECONDS = 60
+    _CACHE_TTL_SECONDS = 180
 
     def __init__(
         self,
         openai_client: UsageClient,
         tavily_client: UsageClient,
+        openalex_client: UsageClient,
     ) -> None:
-        self._clients = (openai_client, tavily_client)
+        self._clients = (openai_client, tavily_client, openalex_client)
         self._cache_lock = Lock()
         self._cached_response: UsageResponse | None = None
         self._cached_at = 0.0

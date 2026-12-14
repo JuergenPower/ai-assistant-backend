@@ -50,6 +50,7 @@
      OpenAI organization usage and spend limits.
    - `OPENAI_MODEL` to a model available to your OpenAI project. example: gpt-5.6-luna
    - `TAVILY_API_KEY` to your Tavily API key for web search.
+   - `OPENALEX_API_KEY` to your OpenAlex API key for usage reporting.
    - `BACKEND_ACCESS_TOKEN` to a long, random token used by clients to access
      this backend.
 
