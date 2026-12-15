@@ -1,4 +1,4 @@
-# AI Investigation Assistant Backend
+# Applied AI Lab Backend
 
 ## Agent tools
 
