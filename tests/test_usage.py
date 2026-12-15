@@ -18,6 +18,7 @@ from services.usage_models import (
     UsageResponse,
 )
 from services.usage_service import UsageService
+from test_support import ConfiguredTestCase
 
 
 class ProviderUsageClientTests(unittest.TestCase):
@@ -56,12 +57,6 @@ class ProviderUsageClientTests(unittest.TestCase):
             "openalex-key",
             None,
         )
-
-    def test_openalex_usage_requires_an_api_key(self) -> None:
-        with self.assertRaises(UsageProviderError) as context:
-            OpenAlexUsageClient(OpenAlexClient(None)).get_current_usage()
-
-        self.assertEqual(context.exception.code, "not_configured")
 
     def test_openalex_usage_rejects_an_invalid_response(self) -> None:
         with patch(
@@ -235,8 +230,9 @@ class UsageServiceTests(unittest.TestCase):
         self.assertEqual(response.errors[0].provider, "tavily")
 
 
-class UsageEndpointTests(unittest.TestCase):
+class UsageEndpointTests(ConfiguredTestCase):
     def setUp(self) -> None:
+        super().setUp()
         self.client = TestClient(app)
 
     def test_usage_endpoint_returns_provider_data_with_valid_access_token(self) -> None:

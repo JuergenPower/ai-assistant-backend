@@ -1,20 +1,13 @@
-import os
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from langchain_openai import ChatOpenAI
-from pydantic import SecretStr
 
 from agent_workflow import WorkflowStep, build_agent_graph
 from llm_types import LLMMessage
-from services.openalex_client import OpenAlexClient
-from tools.paper_search import create_paper_search_tool
-from tools.web_extract import create_web_extract_tool
-from tools.web_search import create_web_search_tool
-
-
-class AgentProviderConfigurationError(Exception):
-    pass
+from settings import Settings
+from tools.agent_registry import AgentToolRegistry
 
 
 @dataclass
@@ -24,28 +17,19 @@ class AgentResult:
 
 
 class LangChainAgentProvider:
-    def __init__(self, openalex_client: OpenAlexClient) -> None:
-        api_key = os.getenv("OPENAI_API_KEY")
-        model = os.getenv("OPENAI_MODEL")
-        tavily_api_key = os.getenv("TAVILY_API_KEY")
-        if not api_key:
-            raise AgentProviderConfigurationError("OPENAI_API_KEY is not configured.")
-        if not model:
-            raise AgentProviderConfigurationError("OPENAI_MODEL is not configured.")
-        if not tavily_api_key:
-            raise AgentProviderConfigurationError("TAVILY_API_KEY is not configured.")
-
+    def __init__(
+        self,
+        settings: Settings,
+        tool_registry_factory: Callable[[], AgentToolRegistry],
+    ) -> None:
         base_model = ChatOpenAI(
-            api_key=SecretStr(api_key),
-            model=model,
+            api_key=settings.openai_api_key,
+            model=settings.openai_model,
             use_responses_api=True,
         )
-        web_search = create_web_search_tool()
-        web_extract = create_web_extract_tool()
-        paper_search = create_paper_search_tool(openalex_client)
         self._agent = build_agent_graph(
             base_model,
-            [web_search, web_extract, paper_search],
+            tool_registry_factory().tools,
         )
 
     def generate(self, messages: list[LLMMessage]) -> AgentResult:

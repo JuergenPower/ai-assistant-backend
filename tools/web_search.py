@@ -2,8 +2,9 @@ from langchain_tavily import TavilySearch
 
 
 
-def create_web_search_tool() -> TavilySearch:
+def create_web_search_tool(tavily_api_key: str) -> TavilySearch:
     return TavilySearch(
+        tavily_api_key=tavily_api_key,
         name="web_search",
         description=(
             "Search the public web for current or external information. Use a "

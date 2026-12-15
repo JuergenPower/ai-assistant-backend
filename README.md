@@ -4,6 +4,8 @@
 
 The agent includes `web_search`, `web_extract`, and `paper_search`.
 `paper_search` uses OpenAlex semantic search and requires `OPENALEX_API_KEY`.
+The application validates its required environment variables before accepting
+requests and exits with a configuration error when one is missing.
 
 ## Requirements
 
@@ -51,11 +53,12 @@ The agent includes `web_search`, `web_extract`, and `paper_search`.
    Edit `.env` and set:
 
    - `OPENAI_API_KEY` to your OpenAI API key.
-   - `OPENAI_ADMIN_KEY` to a read-only API Platform Admin key used to retrieve
-     OpenAI organization usage and spend limits.
+   - `OPENAI_ADMIN_KEY` (optional) to a read-only API Platform Admin key used
+     to retrieve OpenAI organization usage and spend limits.
    - `OPENAI_MODEL` to a model available to your OpenAI project. example: gpt-5.6-luna
    - `TAVILY_API_KEY` to your Tavily API key for web search.
-   - `OPENALEX_API_KEY` to your OpenAlex API key for usage reporting.
+   - `OPENALEX_API_KEY` to your OpenAlex API key for paper search and usage
+     reporting.
    - `BACKEND_ACCESS_TOKEN` to a long, random token used by clients to access
      this backend.
 

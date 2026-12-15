@@ -6,7 +6,7 @@ from services.usage_http import UsageProviderError, get_json
 class OpenAlexClient:
     _API_URL = "https://api.openalex.org"
 
-    def __init__(self, api_key: str | None) -> None:
+    def __init__(self, api_key: str) -> None:
         self._api_key = api_key
 
     def get_rate_limit(self) -> dict[str, object]:
@@ -23,13 +23,6 @@ class OpenAlexClient:
         path: str,
         params: Mapping[str, str | int] | None = None,
     ) -> dict[str, object]:
-        if not self._api_key:
-            raise UsageProviderError(
-                "openalex",
-                "not_configured",
-                "OPENALEX_API_KEY is not configured.",
-            )
-
         payload = get_json(
             "openalex",
             f"{self._API_URL}{path}",

@@ -91,7 +91,7 @@ def build_agent_graph(
             for tool_call in response.tool_calls:
                 if tool_call["name"] == "paper_search":
                     number_of_paper_search_calls += 1
-                    if number_of_paper_search_calls == 2:
+                    if number_of_paper_search_calls == 1:
                         allowed_tool_calls.append(tool_call)
                 else:
                     allowed_tool_calls.append(tool_call)

@@ -7,17 +7,10 @@ from services.usage_models import BillingPeriod, UsageData, UsageError
 class TavilyUsageClient:
     _USAGE_URL = "https://api.tavily.com/usage"
 
-    def __init__(self, api_key: str | None) -> None:
+    def __init__(self, api_key: str) -> None:
         self._api_key = api_key
 
     def get_current_usage(self) -> tuple[UsageData, list[UsageError]]:
-        if not self._api_key:
-            raise UsageProviderError(
-                "tavily",
-                "not_configured",
-                "TAVILY_API_KEY is not configured.",
-            )
-
         payload = get_json("tavily", self._USAGE_URL, self._api_key)
         if payload is None:
             raise UsageProviderError(

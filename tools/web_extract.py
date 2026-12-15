@@ -2,8 +2,9 @@ from langchain_tavily import TavilyExtract
 
 
 
-def create_web_extract_tool() -> TavilyExtract:
+def create_web_extract_tool(tavily_api_key: str) -> TavilyExtract:
     return TavilyExtract(
+        tavily_api_key=tavily_api_key,
         name="web_extract",
         description=(
             "Extract page content from one or more relevant URLs. Use URLs "

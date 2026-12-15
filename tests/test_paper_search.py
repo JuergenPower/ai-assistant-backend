@@ -87,12 +87,6 @@ class PaperSearchToolTests(unittest.TestCase):
             },
         )
 
-    def test_search_requires_an_api_key(self) -> None:
-        tool = create_paper_search_tool(OpenAlexClient(None))
-
-        with self.assertRaises(ToolException):
-            tool.invoke({"query": "research topic"})
-
     def test_search_surfaces_openalex_rate_limit(self) -> None:
         error = UsageProviderError(
             "openalex",

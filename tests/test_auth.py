@@ -5,10 +5,13 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from main import app
+from settings import SettingsConfigurationError
+from test_support import ConfiguredTestCase, clear_application_caches
 
 
-class AccessTokenValidationTests(unittest.TestCase):
+class AccessTokenValidationTests(ConfiguredTestCase):
     def setUp(self) -> None:
+        super().setUp()
         self.client = TestClient(app)
 
     def test_valid_token_is_accepted_without_loading_agent_provider(self) -> None:
@@ -46,14 +49,15 @@ class AccessTokenValidationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 401)
         get_usage_service.assert_not_called()
 
-    def test_missing_server_token_configuration_is_an_error(self) -> None:
+    def test_missing_server_token_configuration_prevents_startup(self) -> None:
         with patch.dict(os.environ, {"BACKEND_ACCESS_TOKEN": ""}):
-            response = self.client.get(
-                "/api/auth/validate",
-                headers={"Authorization": "Bearer test-token"},
-            )
-
-        self.assertEqual(response.status_code, 500)
+            clear_application_caches()
+            with self.assertRaisesRegex(
+                SettingsConfigurationError,
+                "BACKEND_ACCESS_TOKEN",
+            ):
+                with TestClient(app):
+                    pass
 
 
 if __name__ == "__main__":
