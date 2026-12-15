@@ -10,11 +10,14 @@ search the web, extract pages, and find scholarly literature.
 
 - `main.py` defines the HTTP API, request/response models, and bearer-token
   protection for authenticated endpoints.
+- `settings.py` defines typed environment settings and validates required
+  configuration at application startup. `OPENAI_ADMIN_KEY` is optional.
 - `agent_provider.py` configures the OpenAI chat model and assembles the
   agent's tools.
 - `agent_workflow.py` defines the LangGraph workflow, tool execution, and
   workflow reporting.
-- `tools/` contains web search, page extraction, and OpenAlex paper search.
+- `tools/` contains web search, page extraction, OpenAlex paper search, and the
+  shared agent tool registry.
 - `services/` contains provider clients and usage reporting for OpenAI, Tavily,
   and OpenAlex.
 - `tests/` contains the `unittest` suite. Add focused tests for behavior
