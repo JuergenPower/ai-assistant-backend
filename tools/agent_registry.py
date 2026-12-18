@@ -35,11 +35,13 @@ class AgentToolRegistry:
         descriptions: list[AgentToolInfo] = []
         for tool in self._tools:
             tool_call_schema = tool.tool_call_schema
-            input_schema = (
-                tool_call_schema
-                if isinstance(tool_call_schema, dict)
-                else tool_call_schema.model_json_schema()
-            )
+            input_schema: dict[str, Any]
+            if isinstance(tool_call_schema, dict):
+                input_schema = tool_call_schema
+            elif issubclass(tool_call_schema, BaseModel):
+                input_schema = tool_call_schema.model_json_schema()
+            else:
+                input_schema = tool_call_schema.schema()
             descriptions.append(
                 AgentToolInfo(
                     name=tool.name,
