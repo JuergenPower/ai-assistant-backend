@@ -26,6 +26,7 @@ class LangChainAgentProvider:
             api_key=settings.openai_api_key,
             model=settings.openai_model,
             use_responses_api=True,
+            store=False,    # No need for OpenAI managed conversation context
         )
         self._agent = build_agent_graph(
             base_model,
