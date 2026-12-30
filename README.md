@@ -86,7 +86,7 @@ requests and exits with a configuration error when one is missing.
    ```powershell
    $secureKey = Read-Host "OpenAI API key" -AsSecureString
    $env:OPENAI_API_KEY = (New-Object System.Net.NetworkCredential("", $secureKey)). Password
-   $env:OPENAI_MODEL = "HIER_DEIN_MODELLNAME"
+   $env:OPENAI_MODEL = "MODEL_NAME"
    $env:DATABASE_URL = "postgresql+psycopg://app:URL_SAFE_DB_PASSWORD@localhost:5432/applied_ai_lab"
    $env:SESSION_COOKIE_SECURE = "false"
    ```
@@ -103,17 +103,16 @@ Edit the generated `upgrade()` and `downgrade()` operations, then deploy the
 image containing that file. Apply it to the Compose database with:
 
 ```powershell
-docker compose exec -it backend python -m alembic upgrade head
+docker compose -f docker-compose.dev.yml exec -it backend python -m alembic upgrade head
 ```
 
-## First admin user
+## (Admin) User Creation
 
 For Docker Compose, run the commands in the backend service container:
 
 ```powershell
-docker compose exec -it backend python -m alembic upgrade head
-docker compose exec -it backend python -m auth.create_admin
-docker compose exec -it backend python -m auth.create_user
+docker compose -f docker-compose.dev.yml exec -it backend python -m auth.create_admin
+docker compose -f docker-compose.dev.yml  exec -it backend python -m auth.create_user
 ```
 
 These are operator commands; there is no public signup or user-management API.
