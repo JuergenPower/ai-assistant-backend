@@ -1,24 +1,36 @@
-import secrets
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, FastAPI, HTTPException, Response
 from langchain_core.exceptions import ModelError
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
-from agent_provider import LangChainAgentProvider
-from agent_workflow import WorkflowStep
-from llm_types import LLMMessage
+from auth.sessions import (
+    SESSION_COOKIE_NAME,
+    SESSION_LIFETIME_SECONDS,
+    AuthenticatedSession,
+    create_user_session,
+    get_authenticated_session,
+    normalize_username,
+    require_csrf_token,
+    verify_password,
+)
+from agent.provider import LangChainAgentProvider
+from agent.workflow import WorkflowStep
+from agent.types import LLMMessage
+from database.connection import get_db_session
+from database.models import User
 from services.openalex_client import OpenAlexClient
 from services.openalex_usage_client import OpenAlexUsageClient
 from services.openai_usage_client import OpenAIUsageClient
 from services.tavily_usage_client import TavilyUsageClient
 from services.usage_models import UsageResponse
 from services.usage_service import UsageService, UsageServiceUnavailable
-from settings import Settings, load_settings
+from config.settings import Settings, load_settings
 from tools.agent_registry import AgentToolInfo, AgentToolRegistry
 
 
@@ -40,6 +52,16 @@ class TokenValidationResult(BaseModel):
     valid: bool
 
 
+class LoginRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=8, max_length=32)
+
+
+class AuthResponse(BaseModel):
+    username: str
+    csrf_token: str
+
+
 class ToolsResponse(BaseModel):
     tools: list[AgentToolInfo]
 
@@ -56,7 +78,6 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(lifespan=lifespan)
-bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @lru_cache
@@ -91,22 +112,57 @@ def get_usage_service() -> UsageService:
     )
 
 
-def verify_backend_access_token(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+@app.post("/api/auth/login", response_model=AuthResponse)
+def login(
+    request: LoginRequest,
+    response: Response,
+    db: Session = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
-) -> None:
+) -> AuthResponse:
+    user = db.scalar(
+        select(User).where(User.username == normalize_username(request.username))
+    )
     if (
-        credentials is None
-        or not secrets.compare_digest(
-            credentials.credentials.encode("utf-8"),
-            settings.backend_access_token.get_secret_value().encode("utf-8"),
-        )
+        user is None
+        or not user.is_active
+        or not verify_password(request.password, user.password_hash)
     ):
         raise HTTPException(
             status_code=401,
-            detail="Invalid or missing access token.",
-            headers={"WWW-Authenticate": "Bearer"},
+            detail="Invalid username or password.",
         )
+
+    session_token, csrf_token = create_user_session(db, user)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=session_token,
+        max_age=SESSION_LIFETIME_SECONDS,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite="lax",
+        path="/api",
+    )
+    return AuthResponse(username=user.username, csrf_token=csrf_token)
+
+
+@app.post("/api/auth/logout", status_code=204)
+def logout(
+    response: Response,
+    authenticated: AuthenticatedSession = Depends(get_authenticated_session),
+    _: None = Depends(require_csrf_token),
+    db: Session = Depends(get_db_session),
+) -> Response:
+    db.delete(authenticated.session)
+    db.commit()
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        secure=get_settings().session_cookie_secure,
+        httponly=True,
+        samesite="lax",
+        path="/api",
+    )
+    response.status_code = 204
+    return response
 
 
 @app.get("/health")
@@ -117,16 +173,26 @@ def health_check() -> dict[str, str]:
 @app.get(
     "/api/auth/validate",
     response_model=TokenValidationResult,
-    dependencies=[Depends(verify_backend_access_token)],
+    dependencies=[Depends(get_authenticated_session)],
 )
-def validate_access_token() -> TokenValidationResult:
+def validate_session() -> TokenValidationResult:
     return TokenValidationResult(valid=True)
+
+
+@app.get("/api/auth/me", response_model=AuthResponse)
+def get_current_user(
+    authenticated: AuthenticatedSession = Depends(get_authenticated_session),
+) -> AuthResponse:
+    return AuthResponse(
+        username=authenticated.user.username,
+        csrf_token=authenticated.session.csrf_token,
+    )
 
 
 @app.get(
     "/api/tools",
     response_model=ToolsResponse,
-    dependencies=[Depends(verify_backend_access_token)],
+    dependencies=[Depends(get_authenticated_session)],
 )
 def get_available_tools() -> ToolsResponse:
     return ToolsResponse(tools=get_agent_tool_registry().describe_tools())
@@ -135,7 +201,7 @@ def get_available_tools() -> ToolsResponse:
 @app.get(
     "/api/usage",
     response_model=UsageResponse,
-    dependencies=[Depends(verify_backend_access_token)],
+    dependencies=[Depends(get_authenticated_session)],
 )
 def get_provider_usage() -> UsageResponse:
     try:
@@ -155,7 +221,7 @@ def get_provider_usage() -> UsageResponse:
 @app.post(
     "/api/responses",
     response_model=ResponsesResult,
-    dependencies=[Depends(verify_backend_access_token)],
+    dependencies=[Depends(require_csrf_token)],
 )
 def create_response(
     request: ResponsesRequest,

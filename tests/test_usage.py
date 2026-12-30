@@ -234,18 +234,25 @@ class UsageEndpointTests(ConfiguredTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.client = TestClient(app)
+        self.create_test_user()
 
-    def test_usage_endpoint_returns_provider_data_with_valid_access_token(self) -> None:
+    def test_usage_endpoint_returns_provider_data_for_authenticated_user(self) -> None:
         usage_response = UsageResponse(usage=[], errors=[])
-        with patch.dict(os.environ, {"BACKEND_ACCESS_TOKEN": "test-token"}):
-            with patch("main.get_usage_service") as get_usage_service:
-                get_usage_service.return_value.get_current_usage.return_value = (
-                    usage_response
-                )
-                response = self.client.get(
-                    "/api/usage",
-                    headers={"Authorization": "Bearer test-token"},
-                )
+        with patch(
+            "main.get_usage_service"
+        ) as get_usage_service:
+            get_usage_service.return_value.get_current_usage.return_value = (
+                usage_response
+            )
+            login_response = self.client.post(
+                "/api/auth/login",
+                json={
+                    "username": "test-user",
+                    "password": "correct-horse-battery",
+                },
+            )
+            response = self.client.get("/api/usage")
 
+        self.assertEqual(login_response.status_code, 200)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"usage": [], "errors": []})

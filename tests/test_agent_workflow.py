@@ -15,7 +15,7 @@ from langchain_core.tools import BaseTool, ToolException, tool
 from pydantic import Field
 from typing_extensions import override
 
-from agent_workflow import (
+from agent.workflow import (
     ASSISTANT_NODE,
     TAVILY_LIMIT_NODE,
     TAVILY_USAGE_NODE,
@@ -105,7 +105,10 @@ class AgentWorkflowTests(unittest.TestCase):
             model,
             [create_paper_search_tool(OpenAlexClient("test-key"))],
         )
-        with patch("services.openalex_client.get_json", return_value=response):
+        with patch(
+            "services.openalex_client.get_json",
+            return_value=response,
+        ):
             result: dict[str, Any] = agent.invoke(
                 {
                     "messages": [

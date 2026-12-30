@@ -5,7 +5,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from main import app
-from settings import (
+from config.settings import (
     REQUIRED_ENVIRONMENT_VARIABLES,
     SettingsConfigurationError,
     load_settings,

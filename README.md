@@ -44,7 +44,15 @@ requests and exits with a configuration error when one is missing.
    python -m pip install -r requirements.txt
    ```
 
-5. Create a local environment file from the example:
+5. Make the source modules importable in this PowerShell session:
+
+   ```powershell
+   $env:PYTHONPATH = (Join-Path $PWD "src")
+   ```
+
+   Repeat this in each new terminal session before running the backend or tests.
+
+6. Create a local environment file from the example:
 
    ```powershell
    Copy-Item .env.example .env
@@ -59,8 +67,11 @@ requests and exits with a configuration error when one is missing.
    - `TAVILY_API_KEY` to your Tavily API key for web search.
    - `OPENALEX_API_KEY` to your OpenAlex API key for paper search and usage
      reporting.
-   - `BACKEND_ACCESS_TOKEN` to a long, random token used by clients to access
-     this backend.
+   - `DB_PASSWORD` to a URL-safe random password for PostgreSQL.
+   - `DATABASE_URL` to the SQLAlchemy connection URL. For a local backend, use
+     `postgresql+psycopg://app:<password>@db:5432/applied_ai_lab`.
+   - `SESSION_COOKIE_SECURE` to `false` for local HTTP development; set it to
+     `true` when the backend is served over HTTPS.
 
    Keep `.env` private; it is excluded from Git.
 
@@ -76,9 +87,38 @@ requests and exits with a configuration error when one is missing.
    $secureKey = Read-Host "OpenAI API key" -AsSecureString
    $env:OPENAI_API_KEY = (New-Object System.Net.NetworkCredential("", $secureKey)). Password
    $env:OPENAI_MODEL = "HIER_DEIN_MODELLNAME"
-   $env:BACKEND_ACCESS_TOKEN = python -c "import secrets; print(secrets.   token_urlsafe(32))"
-   $env:BACKEND_ACCESS_TOKEN
+   $env:DATABASE_URL = "postgresql+psycopg://app:URL_SAFE_DB_PASSWORD@localhost:5432/applied_ai_lab"
+   $env:SESSION_COOKIE_SECURE = "false"
    ```
+
+## Database migrations
+
+Create new migration files from the repository without a local database:
+
+```powershell
+python -m alembic revision -m "describe the schema change"
+```
+
+Edit the generated `upgrade()` and `downgrade()` operations, then deploy the
+image containing that file. Apply it to the Compose database with:
+
+```powershell
+docker compose exec -it backend python -m alembic upgrade head
+```
+
+## First admin user
+
+For Docker Compose, run the commands in the backend service container:
+
+```powershell
+docker compose exec -it backend python -m alembic upgrade head
+docker compose exec -it backend python -m auth.create_admin
+docker compose exec -it backend python -m auth.create_user
+```
+
+These are operator commands; there is no public signup or user-management API.
+Login uses a database-backed session cookie; the browser must send the returned
+`X-CSRF-Token` header with state-changing authenticated requests.
 
 ## Run the development server
 
@@ -97,7 +137,9 @@ python -m uvicorn main:app --reload
 Open `http://127.0.0.1:8000/docs` for the interactive API documentation.
 `GET /health` checks that the backend is running.
 
-Click "Authorize" and enter the BACKEND_ACCESS_TOKEN value to test the endpoints requiring authorization. 
+Use `POST /api/auth/login` with the admin username and password to establish a
+session. The login response contains the CSRF token needed for authenticated
+state-changing requests.
 
 Press `Ctrl+C` in the terminal to stop the server.
 
@@ -112,7 +154,8 @@ docker run --rm --env-file .env -p 8000:8000 ai-assistant-backend:local
 
 The image does not contain `.env` or application secrets. Pass configuration
 such as `OPENAI_API_KEY`, `OPENAI_ADMIN_KEY`, `OPENAI_MODEL`, `TAVILY_API_KEY`,
-and `BACKEND_ACCESS_TOKEN` when the container is run.
+`OPENALEX_API_KEY`, `DATABASE_URL`, and `SESSION_COOKIE_SECURE` when the
+container is run. Apply Alembic migrations before starting the application.
 
 To publish an image manually, open **Actions**, select **Build and publish
 backend image**, and choose **Run workflow**. The workflow publishes

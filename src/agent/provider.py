@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 
-from agent_workflow import WorkflowStep, build_agent_graph
-from llm_types import LLMMessage
-from settings import Settings
+from agent.types import LLMMessage
+from agent.workflow import WorkflowStep, build_agent_graph
+from config.settings import Settings
 from tools.agent_registry import AgentToolRegistry
 
 

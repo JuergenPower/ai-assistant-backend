@@ -4,10 +4,10 @@ from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
-from agent_provider import LangChainAgentProvider
+from agent.provider import LangChainAgentProvider
 from main import app
 from services.openalex_client import OpenAlexClient
-from settings import load_settings
+from config.settings import load_settings
 from test_support import ConfiguredTestCase, REQUIRED_TEST_ENVIRONMENT
 from tools.agent_registry import AgentToolRegistry
 
@@ -19,8 +19,12 @@ class AgentProviderTests(unittest.TestCase):
         registry_factory = Mock(return_value=registry)
         settings = load_settings(REQUIRED_TEST_ENVIRONMENT)
 
-        with patch("agent_provider.ChatOpenAI") as chat_model_factory:
-            with patch("agent_provider.build_agent_graph") as build_agent_graph:
+        with patch(
+            "agent.provider.ChatOpenAI"
+        ) as chat_model_factory:
+            with patch(
+                "agent.provider.build_agent_graph"
+            ) as build_agent_graph:
                 LangChainAgentProvider(settings, registry_factory)
 
         registry_factory.assert_called_once_with()
@@ -51,23 +55,35 @@ class AgentToolsEndpointTests(ConfiguredTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.client = TestClient(app)
+        self.create_test_user()
 
     def test_endpoint_returns_registry_info_without_loading_agent_provider(self) -> None:
         with patch.dict(
             os.environ,
             {
-                "BACKEND_ACCESS_TOKEN": "test-token",
                 "TAVILY_API_KEY": "test-key",
             },
         ):
             registry = AgentToolRegistry(OpenAlexClient("test-key"), "test-key")
-            with patch("main.get_agent_tool_registry", return_value=registry):
-                with patch("main.get_agent_provider") as get_agent_provider:
+            with patch(
+                "main.get_agent_tool_registry",
+                return_value=registry,
+            ):
+                with patch(
+                    "main.get_agent_provider"
+                ) as get_agent_provider:
+                    login_response = self.client.post(
+                        "/api/auth/login",
+                        json={
+                            "username": "test-user",
+                            "password": "correct-horse-battery",
+                        },
+                    )
                     response = self.client.get(
                         "/api/tools",
-                        headers={"Authorization": "Bearer test-token"},
                     )
 
+        self.assertEqual(login_response.status_code, 200)
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertEqual(
@@ -80,10 +96,11 @@ class AgentToolsEndpointTests(ConfiguredTestCase):
         )
         get_agent_provider.assert_not_called()
 
-    def test_endpoint_requires_access_token(self) -> None:
-        with patch.dict(os.environ, {"BACKEND_ACCESS_TOKEN": "expected-token"}):
-            with patch("main.get_agent_tool_registry") as get_registry:
-                response = self.client.get("/api/tools")
+    def test_endpoint_requires_authenticated_session(self) -> None:
+        with patch(
+            "main.get_agent_tool_registry"
+        ) as get_registry:
+            response = self.client.get("/api/tools")
 
         self.assertEqual(response.status_code, 401)
         get_registry.assert_not_called()

@@ -7,7 +7,10 @@ from pydantic import ValidationError
 
 from services.openalex_client import OpenAlexClient
 from services.usage_http import UsageProviderError
-from tools.paper_search import PaperSearchInput, create_paper_search_tool
+from tools.paper_search import (
+    PaperSearchInput,
+    create_paper_search_tool,
+)
 
 
 class PaperSearchToolTests(unittest.TestCase):
@@ -42,7 +45,10 @@ class PaperSearchToolTests(unittest.TestCase):
                 }
             ],
         }
-        with patch("services.openalex_client.get_json", return_value=payload) as get:
+        with patch(
+            "services.openalex_client.get_json",
+            return_value=payload,
+        ) as get:
             result = json.loads(
                 create_paper_search_tool(OpenAlexClient("test-key")).invoke(
                     {
@@ -95,7 +101,10 @@ class PaperSearchToolTests(unittest.TestCase):
         )
         tool = create_paper_search_tool(OpenAlexClient("test-key"))
 
-        with patch("services.openalex_client.get_json", side_effect=error):
+        with patch(
+            "services.openalex_client.get_json",
+            side_effect=error,
+        ):
             with self.assertRaisesRegex(ToolException, "rate limit"):
                 tool.invoke({"query": "research topic"})
 
