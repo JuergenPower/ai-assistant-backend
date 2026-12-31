@@ -60,6 +60,7 @@ class LoginRequest(BaseModel):
 class AuthResponse(BaseModel):
     username: str
     csrf_token: str
+    is_admin: bool
 
 
 class ToolsResponse(BaseModel):
@@ -142,7 +143,11 @@ def login(
         samesite="lax",
         path="/api",
     )
-    return AuthResponse(username=user.username, csrf_token=csrf_token)
+    return AuthResponse(
+        username=user.username,
+        csrf_token=csrf_token,
+        is_admin=user.is_admin,
+    )
 
 
 @app.post("/api/auth/logout", status_code=204)
@@ -170,15 +175,6 @@ def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get(
-    "/api/auth/validate",
-    response_model=TokenValidationResult,
-    dependencies=[Depends(get_authenticated_session)],
-)
-def validate_session() -> TokenValidationResult:
-    return TokenValidationResult(valid=True)
-
-
 @app.get("/api/auth/me", response_model=AuthResponse)
 def get_current_user(
     authenticated: AuthenticatedSession = Depends(get_authenticated_session),
@@ -186,6 +182,7 @@ def get_current_user(
     return AuthResponse(
         username=authenticated.user.username,
         csrf_token=authenticated.session.csrf_token,
+        is_admin=authenticated.user.is_admin,
     )
 
 

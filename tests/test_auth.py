@@ -32,13 +32,32 @@ class CookieAuthenticationTests(ConfiguredTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["username"], "test-user")
         self.assertTrue(response.json()["csrf_token"])
+        self.assertTrue(response.json()["is_admin"])
         self.assertIn("httponly", response.headers["set-cookie"].lower())
         self.assertIn("samesite=lax", response.headers["set-cookie"].lower())
-        self.assertEqual(self.client.get("/api/auth/me").status_code, 200)
-        self.assertEqual(
-            self.client.get("/api/auth/validate").json(),
-            {"valid": True},
+        current_user = self.client.get("/api/auth/me")
+        self.assertEqual(current_user.status_code, 200)
+        self.assertTrue(current_user.json()["is_admin"])
+
+    def test_regular_user_is_not_admin_in_login_and_current_user_responses(self) -> None:
+        self.create_test_user(
+            username="reader",
+            password="reader-password",
+            is_admin=False,
         )
+        reader_client = TestClient(app)
+        login_response = reader_client.post(
+            "/api/auth/login",
+            json={"username": "reader", "password": "reader-password"},
+        )
+
+        self.assertEqual(login_response.status_code, 200)
+        self.assertFalse(login_response.json()["is_admin"])
+
+        current_user = reader_client.get("/api/auth/me")
+
+        self.assertEqual(current_user.status_code, 200)
+        self.assertFalse(current_user.json()["is_admin"])
 
     def test_login_rejects_unknown_user_and_wrong_password(self) -> None:
         wrong_password = self.login("incorrect-password")
