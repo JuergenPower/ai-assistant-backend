@@ -7,9 +7,19 @@ from sqlalchemy.orm import Session
 from auth.sessions import hash_password, normalize_username
 from database.connection import get_engine
 from database.models import User
+from config.user_constraints import (
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+    USERNAME_MAX_LENGTH,
+    USERNAME_MIN_LENGTH,
+)
 
 
 class UserProvisioningError(Exception):
+    pass
+
+
+class UserAlreadyExistsError(UserProvisioningError):
     pass
 
 
@@ -19,41 +29,47 @@ def create_provisioned_user(
     password: str,
     *,
     is_admin: bool,
-) -> None:
+) -> User:
     normalized_username = normalize_username(username)
-    if not normalized_username or len(normalized_username) > 100:
+    if not USERNAME_MIN_LENGTH <= len(normalized_username) <= USERNAME_MAX_LENGTH:
         raise UserProvisioningError(
-            "Username must contain between 1 and 100 characters."
+            "Username must contain between "
+            f"{USERNAME_MIN_LENGTH} and {USERNAME_MAX_LENGTH} characters."
         )
-    if not 8 <= len(password) <= 32:
+    if not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
         raise UserProvisioningError(
-            "Password must contain between 8 and 32 characters."
+            "Password must contain between "
+            f"{PASSWORD_MIN_LENGTH} and {PASSWORD_MAX_LENGTH} characters."
         )
     if db.scalar(
         select(User.id).where(User.username == normalized_username)
     ) is not None:
-        raise UserProvisioningError("A user with that username already exists.")
+        raise UserAlreadyExistsError("A user with that username already exists.")
 
-    db.add(
-        User(
-            username=normalized_username,
-            password_hash=hash_password(password),
-            is_admin=is_admin,
-        )
+    user = User(
+        username=normalized_username,
+        password_hash=hash_password(password),
+        is_admin=is_admin,
     )
+    db.add(user)
     try:
         db.commit()
     except IntegrityError as error:
         db.rollback()
-        raise UserProvisioningError(
+        raise UserAlreadyExistsError(
             "Could not create the user; the username may already exist."
         ) from error
+    db.refresh(user)
+    return user
 
 
 def prompt_and_create_user(*, is_admin: bool) -> None:
     role = "Admin" if is_admin else "User"
     username = input(f"{role} username: ")
-    password = getpass(f"{role} password (8-32 characters): ")
+    password = getpass(
+        f"{role} password "
+        f"({PASSWORD_MIN_LENGTH}-{PASSWORD_MAX_LENGTH} characters): "
+    )
 
     try:
         with Session(get_engine()) as db:

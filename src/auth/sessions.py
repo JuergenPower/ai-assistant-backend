@@ -105,6 +105,17 @@ def require_csrf_token(
         )
 
 
+def require_admin(
+    authenticated: AuthenticatedSession = Depends(get_authenticated_session),
+) -> AuthenticatedSession:
+    if not authenticated.user.is_admin:
+        raise HTTPException(
+            status_code=403,
+            detail="Administrator privileges are required.",
+        )
+    return authenticated
+
+
 def _unauthorized() -> HTTPException:
     return HTTPException(
         status_code=401,

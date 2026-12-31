@@ -31,7 +31,14 @@ from services.tavily_usage_client import TavilyUsageClient
 from services.usage_models import UsageResponse
 from services.usage_service import UsageService, UsageServiceUnavailable
 from config.settings import Settings, load_settings
+from config.user_constraints import (
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+    USERNAME_MAX_LENGTH,
+    USERNAME_MIN_LENGTH,
+)
 from tools.agent_registry import AgentToolInfo, AgentToolRegistry
+from routers.users import router as users_router
 
 
 class Message(BaseModel):
@@ -53,8 +60,14 @@ class TokenValidationResult(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(min_length=1, max_length=100)
-    password: str = Field(min_length=8, max_length=32)
+    username: str = Field(
+        min_length=USERNAME_MIN_LENGTH,
+        max_length=USERNAME_MAX_LENGTH,
+    )
+    password: str = Field(
+        min_length=PASSWORD_MIN_LENGTH,
+        max_length=PASSWORD_MAX_LENGTH,
+    )
 
 
 class AuthResponse(BaseModel):
@@ -79,6 +92,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(users_router)
 
 
 @lru_cache

@@ -8,7 +8,8 @@ search the web, extract pages, and find scholarly literature.
 
 ## Architecture
 
-- `src/main.py` defines the HTTP API and request/response models.
+- `src/main.py` creates the FastAPI application and includes feature routers.
+- `src/routers/` contains grouped HTTP endpoints, including admin user management.
 - `src/config/settings.py` defines typed environment settings and validates required configuration at application startup. `OPENAI_ADMIN_KEY` is optional.
 - `src/agent/provider.py` configures the OpenAI chat model and assembles the agent's tools.
 - `src/agent/workflow.py` defines the LangGraph workflow, tool execution, and workflow reporting.

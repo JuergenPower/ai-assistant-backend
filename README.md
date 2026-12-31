@@ -115,9 +115,25 @@ docker compose -f docker-compose.dev.yml exec -it backend python -m auth.create_
 docker compose -f docker-compose.dev.yml  exec -it backend python -m auth.create_user
 ```
 
-These are operator commands; there is no public signup or user-management API.
+These are operator commands; public signup is not available. Administrators
+can manage accounts through the admin-only user management API below.
 Login uses a database-backed session cookie; the browser must send the returned
 `X-CSRF-Token` header with state-changing authenticated requests.
+
+## User management API
+
+An authenticated administrator can manage users through:
+
+- `GET /api/users` lists users.
+- `POST /api/users` creates a user. The JSON body contains `username`,
+  `password`, and optional `is_admin` (defaults to `false`).
+- `DELETE /api/users/{user_id}` deletes a user. Administrators cannot delete
+  their own account.
+
+All endpoints require an active administrator session. `POST` and `DELETE`
+also require the session's `X-CSRF-Token` header. User responses contain
+`id`, `username`, `is_active`, `is_admin`, and `created_at`; they never include
+passwords or password hashes.
 
 ## Run the development server
 
