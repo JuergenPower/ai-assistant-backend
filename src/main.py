@@ -38,6 +38,7 @@ from config.user_constraints import (
     USERNAME_MIN_LENGTH,
 )
 from tools.agent_registry import AgentToolInfo, AgentToolRegistry
+from routers.briefings import router as briefings_router
 from routers.users import router as users_router
 
 
@@ -92,6 +93,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
 
 
 app = FastAPI(lifespan=lifespan)
+app.include_router(briefings_router)
 app.include_router(users_router)
 
 
